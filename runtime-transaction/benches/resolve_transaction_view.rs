@@ -22,11 +22,11 @@ use {
         Message,
         v0::{LoadedAddresses, MessageAddressTableLookup},
     },
-    solana_pubkey::{Pubkey, PubkeyHasherBuilder},
+    solana_pubkey::Pubkey,
     solana_runtime_transaction::sanitize_config::sanitize_config,
     solana_signer::Signer,
     solana_transaction::{Transaction, versioned::VersionedTransaction},
-    std::{collections::HashSet, hint::black_box},
+    std::hint::black_box,
 };
 
 /// Static account key counts to measure.
@@ -51,7 +51,7 @@ const LOADED_COUNTS: [usize; 3] = [32, 64, 128];
 fn serialize_legacy_transaction(num_accounts: usize, num_reserved: usize) -> Vec<u8> {
     let payer = Keypair::new();
     let reserved_keys = ReservedAccountKeys::default();
-    let mut reserved_keys_iter = reserved_keys.active.iter().copied().cycle();
+    let mut reserved_keys_iter = reserved_keys.active().iter().copied().cycle();
 
     // Account 0 is the payer and the last account is the program id, so the
     // instruction supplies the remainder.
@@ -138,10 +138,10 @@ fn bench_both_hashers(
     bytes: &[u8],
     loaded_addresses: Option<LoadedAddresses>,
 ) {
-    // The same reserved keys, hashed two ways.
-    let reserved_siphash = ReservedAccountKeys::default().active;
-    let reserved_pubkey_hasher: HashSet<Pubkey, PubkeyHasherBuilder> =
-        reserved_siphash.iter().copied().collect();
+    // The same reserved keys, hashed two ways, as the runtime now stores them.
+    let reserved_keys = ReservedAccountKeys::default();
+    let reserved_siphash = reserved_keys.active().clone();
+    let reserved_pubkey_hasher = reserved_keys.active_fast().clone();
 
     group.throughput(Throughput::Elements(1));
 

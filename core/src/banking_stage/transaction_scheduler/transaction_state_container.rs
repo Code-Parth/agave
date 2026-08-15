@@ -412,7 +412,7 @@ mod tests {
     fn test_view_push_ids_to_queue() {
         let mut container = TransactionViewStateContainer::with_capacity(2);
 
-        let reserved_addresses = HashSet::default();
+        let reserved_addresses = HashSet::<Pubkey, PubkeyHasherBuilder>::default();
         let packet_parser = |data, priority, cost| {
             let view =
                 SanitizedTransactionView::try_new_sanitized(data, &sanitize_config()).unwrap();

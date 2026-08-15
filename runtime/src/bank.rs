@@ -81,7 +81,7 @@ use {
     agave_bls_cert_verify::cert_verify::{self, Error as CertVerifyError},
     agave_feature_set::{self as feature_set, FeatureSet},
     agave_precompiles::{get_precompile, get_precompiles, is_precompile},
-    agave_reserved_account_keys::ReservedAccountKeys,
+    agave_reserved_account_keys::{ReservedAccountKeys, ReservedKeySet},
     agave_snapshots::snapshot_hash::SnapshotHash,
     agave_votor_messages::{
         certificate::{CertSignature, Certificate, GenesisCert},
@@ -5602,7 +5602,7 @@ impl Bank {
     pub fn check_reserved_keys(&self, tx: &impl SVMMessage) -> Result<()> {
         // Check keys against the reserved set - these failures simply require us
         // to re-sanitize the transaction. We do not need to drop the transaction.
-        let reserved_keys = self.get_reserved_account_keys();
+        let reserved_keys = self.get_reserved_account_keys_fast();
         for (index, key) in tx.account_keys().iter().enumerate() {
             if tx.is_writable(index) && reserved_keys.contains(key) {
                 return Err(TransactionError::ResanitizationNeeded);
@@ -6077,7 +6077,14 @@ impl Bank {
     /// Get a set of all actively reserved account keys that are not allowed to
     /// be write-locked during transaction processing.
     pub fn get_reserved_account_keys(&self) -> &HashSet<Pubkey> {
-        &self.reserved_account_keys.active
+        self.reserved_account_keys.active()
+    }
+
+    /// Same as [`Bank::get_reserved_account_keys`], but hashed with
+    /// `PubkeyHasherBuilder`. Prefer this on hot paths that accept any
+    /// `BuildHasher`.
+    pub fn get_reserved_account_keys_fast(&self) -> &ReservedKeySet {
+        self.reserved_account_keys.active_fast()
     }
 
     /// Compute and apply all activated features, initialize the transaction

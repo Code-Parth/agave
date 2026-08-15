@@ -6,7 +6,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 use {
     agave_feature_set::FeatureSet,
-    solana_pubkey::Pubkey,
+    solana_pubkey::{Pubkey, PubkeyHasherBuilder},
     solana_sdk_ids::{
         address_lookup_table, bpf_loader, bpf_loader_deprecated, bpf_loader_upgradeable,
         compute_budget, config, ed25519_program, feature, loader_v4, native_loader,
@@ -15,6 +15,16 @@ use {
     },
     std::collections::{HashMap, HashSet},
 };
+
+/// Set of reserved account keys hashed with [`PubkeyHasherBuilder`].
+///
+/// `reserved_account_keys` is queried once per account key of every transaction
+/// the validator ingests, which makes the default SipHash-based `RandomState`
+/// a measurable cost on the banking stage hot path. The set itself is a small,
+/// fixed, validator-constructed collection (builtin programs and sysvars) that
+/// is never populated from transaction data, so the hash-flooding threat model
+/// that motivates SipHash does not apply here.
+pub type ReservedKeySet = HashSet<Pubkey, PubkeyHasherBuilder>;
 
 // ReservedAccountKeys is not serialized into or deserialized from bank
 // snapshots but the bank requires this trait to be implemented anyways.
@@ -32,7 +42,21 @@ impl ::solana_frozen_abi::abi_example::AbiExample for ReservedAccountKeys {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReservedAccountKeys {
     /// Set of currently active reserved account keys
-    pub active: HashSet<Pubkey>,
+    ///
+    /// Kept hashed with the default `RandomState` because `solana-message` and
+    /// `solana-transaction` accept only `&HashSet<Pubkey>`. Prefer
+    /// [`ReservedAccountKeys::active_fast`] on hot paths that can accept any
+    /// `BuildHasher`.
+    ///
+    /// Private so it cannot be mutated independently of `active_fast`; read it
+    /// through [`ReservedAccountKeys::active`].
+    active: HashSet<Pubkey>,
+    /// Same contents as `active`, hashed with [`PubkeyHasherBuilder`]
+    ///
+    /// Invariant: `active_fast` always holds exactly the same keys as `active`.
+    /// Both fields are private and are only ever updated together, which makes
+    /// the two representations impossible to desynchronize from outside.
+    active_fast: ReservedKeySet,
     /// Set of currently inactive reserved account keys that will be moved to the
     /// active set when their feature id is activated
     inactive: HashMap<Pubkey, Pubkey>,
@@ -51,12 +75,14 @@ impl ReservedAccountKeys {
     /// into the active set. If it does have a feature id, insert the key and
     /// its feature id into the inactive map.
     pub fn new(reserved_accounts: &[ReservedAccount]) -> Self {
+        let active: HashSet<Pubkey> = reserved_accounts
+            .iter()
+            .filter(|reserved| reserved.feature_id.is_none())
+            .map(|reserved| reserved.key)
+            .collect();
         Self {
-            active: reserved_accounts
-                .iter()
-                .filter(|reserved| reserved.feature_id.is_none())
-                .map(|reserved| reserved.key)
-                .collect(),
+            active_fast: active.iter().copied().collect(),
+            active,
             inactive: reserved_accounts
                 .iter()
                 .filter_map(|ReservedAccount { key, feature_id }| {
@@ -72,13 +98,36 @@ impl ReservedAccountKeys {
     pub fn new_all_activated() -> Self {
         Self {
             active: Self::all_keys_iter().copied().collect(),
+            active_fast: Self::all_keys_iter().copied().collect(),
             inactive: HashMap::default(),
         }
     }
 
     /// Returns whether the specified key is reserved
     pub fn is_reserved(&self, key: &Pubkey) -> bool {
-        self.active.contains(key)
+        self.active_fast.contains(key)
+    }
+
+    /// Set of currently active reserved account keys
+    pub fn active(&self) -> &HashSet<Pubkey> {
+        &self.active
+    }
+
+    /// Set of currently active reserved account keys, hashed with
+    /// [`PubkeyHasherBuilder`]
+    ///
+    /// Holds the same keys as [`ReservedAccountKeys::active`]. Prefer this on
+    /// hot paths that are generic over `BuildHasher`.
+    pub fn active_fast(&self) -> &ReservedKeySet {
+        &self.active_fast
+    }
+
+    /// Mark a key as active, keeping both representations in sync
+    ///
+    /// Returns whether the key was newly inserted.
+    pub fn insert_active(&mut self, key: Pubkey) -> bool {
+        self.active_fast.insert(key);
+        self.active.insert(key)
     }
 
     /// Move inactive reserved account keys to the active set if their feature
@@ -87,6 +136,8 @@ impl ReservedAccountKeys {
         self.inactive.retain(|reserved_key, feature_id| {
             if feature_set.is_active(feature_id) {
                 self.active.insert(*reserved_key);
+                self.active_fast.insert(*reserved_key);
+                debug_assert_eq!(self.active.len(), self.active_fast.len());
                 false
             } else {
                 true
@@ -107,6 +158,13 @@ impl ReservedAccountKeys {
     /// tests where the dynamic reserved key set is not available
     pub fn empty_key_set() -> HashSet<Pubkey> {
         HashSet::default()
+    }
+
+    /// Return an empty set of reserved keys hashed with [`PubkeyHasherBuilder`],
+    /// for visibility when using in tests where the dynamic reserved key set is
+    /// not available
+    pub fn empty_fast_key_set() -> ReservedKeySet {
+        ReservedKeySet::default()
     }
 }
 
@@ -246,5 +304,55 @@ mod tests {
         assert!(reserved_account_keys.is_reserved(&active_reserved_key));
         assert!(reserved_account_keys.is_reserved(&pending_reserved_keys[0]));
         assert!(reserved_account_keys.is_reserved(&pending_reserved_keys[1]));
+    }
+
+    /// `active` and `active_fast` hold the same keys under different hashers,
+    /// so every constructor and mutation must keep them in lockstep.
+    #[test]
+    fn test_active_fast_matches_active() {
+        let assert_in_sync = |keys: &ReservedAccountKeys, context: &str| {
+            let active_fast_as_default_hasher: HashSet<Pubkey> =
+                keys.active_fast().iter().copied().collect();
+            assert_eq!(
+                keys.active, active_fast_as_default_hasher,
+                "active and active_fast diverged: {context}"
+            );
+        };
+
+        assert_in_sync(&ReservedAccountKeys::default(), "default");
+        assert_in_sync(&ReservedAccountKeys::new_all_activated(), "all activated");
+
+        let feature_ids = [Pubkey::new_unique(), Pubkey::new_unique()];
+        let reserved_accounts = vec![
+            ReservedAccount::new_active(Pubkey::new_unique()),
+            ReservedAccount::new_pending(Pubkey::new_unique(), feature_ids[0]),
+            ReservedAccount::new_pending(Pubkey::new_unique(), feature_ids[1]),
+        ];
+        let mut reserved_account_keys = ReservedAccountKeys::new(&reserved_accounts);
+        assert_in_sync(&reserved_account_keys, "new");
+
+        // Each activation must land in both sets
+        let mut feature_set = FeatureSet::default();
+        for (index, feature_id) in feature_ids.iter().enumerate() {
+            feature_set.activate(feature_id, 0);
+            reserved_account_keys.update_active_set(&feature_set);
+            assert_in_sync(
+                &reserved_account_keys,
+                &format!("after activating feature {index}"),
+            );
+        }
+
+        // Direct insertion must land in both sets too
+        let extra_key = Pubkey::new_unique();
+        assert!(reserved_account_keys.insert_active(extra_key));
+        assert!(!reserved_account_keys.insert_active(extra_key));
+        assert!(reserved_account_keys.is_reserved(&extra_key));
+        assert_in_sync(&reserved_account_keys, "after insert_active");
+
+        assert_eq!(
+            ReservedAccountKeys::empty_fast_key_set().len(),
+            ReservedAccountKeys::empty_key_set().len(),
+            "empty key sets should agree"
+        );
     }
 }

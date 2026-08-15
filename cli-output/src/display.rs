@@ -226,7 +226,7 @@ fn write_transaction<W: io::Write>(
     write_recent_blockhash(w, message.recent_blockhash(), prefix)?;
     write_signatures(w, &transaction.signatures, sigverify_status, prefix)?;
 
-    let reserved_account_keys = ReservedAccountKeys::new_all_activated().active;
+    let reserved_account_keys = ReservedAccountKeys::new_all_activated().active().clone();
     for (account_index, account) in account_keys.iter().enumerate() {
         let account_meta = CliAccountMeta {
             is_signer: message.is_signer(account_index),
