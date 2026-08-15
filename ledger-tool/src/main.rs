@@ -474,7 +474,7 @@ fn compute_slot_cost(
                     MessageHash::Compute,
                     None,
                     SimpleAddressLoader::Disabled,
-                    &reserved_account_keys.active,
+                    reserved_account_keys.active(),
                 )
                 .map_err(|err| {
                     warn!("Failed to compute cost of transaction: {err:?}");

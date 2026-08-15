@@ -149,7 +149,7 @@ pub(crate) fn translate_to_runtime_view<D: TransactionData>(
     let Ok(view) = RuntimeTransaction::<ResolvedTransactionView<_>>::try_new(
         view,
         loaded_addresses,
-        bank.get_reserved_account_keys(),
+        bank.get_reserved_account_keys_fast(),
     ) else {
         return Err(PacketHandlingError::Sanitization);
     };

@@ -463,7 +463,8 @@ fn consume_scan_should_process_packet(
 
     // Resolve the transaction (votes do not have LUTs).
     debug_assert!(!matches!(view.version(), TransactionVersion::V0));
-    let Ok(view) = RuntimeTransactionView::try_new(view, None, bank.get_reserved_account_keys())
+    let Ok(view) =
+        RuntimeTransactionView::try_new(view, None, bank.get_reserved_account_keys_fast())
     else {
         return None;
     };
