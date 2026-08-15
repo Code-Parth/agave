@@ -9856,9 +9856,7 @@ fn test_check_reserved_keys() {
 
     assert_eq!(bank.check_reserved_keys(&transaction), Ok(()));
 
-    Arc::make_mut(&mut bank.reserved_account_keys)
-        .active
-        .insert(transaction.account_keys()[1]);
+    Arc::make_mut(&mut bank.reserved_account_keys).insert_active(transaction.account_keys()[1]);
     assert_eq!(
         bank.check_reserved_keys(&transaction),
         Err(TransactionError::ResanitizationNeeded)

@@ -568,7 +568,7 @@ impl VersionedTransactionWithStatusMeta {
                 let loaded_message = LoadedMessage::new_borrowed(
                     message,
                     &self.meta.loaded_addresses,
-                    &reserved_account_keys.active,
+                    reserved_account_keys.active(),
                 );
                 parse_v0_message_accounts(&loaded_message)
             }
@@ -848,7 +848,7 @@ impl EncodableWithMeta for v0::Message {
             let loaded_message = LoadedMessage::new_borrowed(
                 self,
                 &meta.loaded_addresses,
-                &reserved_account_keys.active,
+                reserved_account_keys.active(),
             );
             UiMessage::Parsed(UiParsedMessage {
                 account_keys: parse_v0_message_accounts(&loaded_message),

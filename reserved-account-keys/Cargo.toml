@@ -27,7 +27,9 @@ solana-frozen-abi = { workspace = true, optional = true, features = [
 solana-frozen-abi-macro = { workspace = true, optional = true, features = [
     "frozen-abi",
 ] }
-solana-pubkey = { workspace = true, default-features = false }
+solana-pubkey = { workspace = true, default-features = false, features = [
+    "rand",
+] }
 solana-sdk-ids = { workspace = true }
 
 [dev-dependencies]

@@ -5,7 +5,7 @@ use {
 };
 
 pub fn parse_legacy_message_accounts(message: &Message) -> Vec<ParsedAccount> {
-    let reserved_account_keys = ReservedAccountKeys::new_all_activated().active;
+    let reserved_account_keys = ReservedAccountKeys::new_all_activated().active().clone();
     let mut accounts: Vec<ParsedAccount> = vec![];
     for (i, account_key) in message.account_keys.iter().enumerate() {
         accounts.push(ParsedAccount {
@@ -38,7 +38,7 @@ pub fn parse_v0_message_accounts(message: &LoadedMessage) -> Vec<ParsedAccount> 
 }
 
 pub fn parse_v1_message_accounts(message: &solana_message::v1::Message) -> Vec<ParsedAccount> {
-    let reserved_account_keys = ReservedAccountKeys::new_all_activated().active;
+    let reserved_account_keys = ReservedAccountKeys::new_all_activated().active().clone();
     let mut accounts = Vec::with_capacity(message.account_keys.len());
     for (i, account_key) in message.account_keys.iter().enumerate() {
         accounts.push(ParsedAccount {
