@@ -61,5 +61,9 @@ solana-transaction = { workspace = true, features = ["blake3"] }
 name = "get_signature_details"
 harness = false
 
+[[bench]]
+name = "resolve_transaction_view"
+harness = false
+
 [lints]
 workspace = true
