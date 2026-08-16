@@ -30,7 +30,6 @@ env:
 
 jobs:
   clippy-nightly:
-    if: github.repository_owner == 'anza-xyz'
     strategy:
       matrix:
         os:
